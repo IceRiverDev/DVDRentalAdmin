@@ -100,14 +100,18 @@ npm run preview    # 本地预览构建产物
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `VITE_API_BASE_URL` | API 基础路径 | `/api/v1` |
-
-**开发环境**（`.env`）使用相对路径 `/api/v1`，请求经 Vite 代理转发，避免跨域：
+| `VITE_KEYCLOAK_URL` | Keycloak 服务地址 | `http://localhost:8090` |
+| `VITE_KEYCLOAK_REALM` | Keycloak Realm 名称 | `dvd-rental` |
+| `VITE_KEYCLOAK_CLIENT_ID` | Keycloak Client ID | `dvd-rental-api` |
 
 ```ini
+# .env
 VITE_API_BASE_URL=/api/v1
-```
 
-**生产部署**时，将前端静态文件与后端部署在同一域名下，或修改为完整 URL 并在后端配置对应的 `ALLOWED_ORIGINS`。
+VITE_KEYCLOAK_URL=http://localhost:8090
+VITE_KEYCLOAK_REALM=dvd-rental
+VITE_KEYCLOAK_CLIENT_ID=dvd-rental-api
+```
 
 ---
 
@@ -176,7 +180,39 @@ server: {
 
 ---
 
-## 设计说明
+## 认证（Keycloak OIDC + PKCE）
+
+本系统使用 **Keycloak** 作为 IDP，采用 **PKCE 授权码流程**（OAuth 2.1 推荐标准）进行身份认证，refresh_token 存储在后端设置的 **HttpOnly Cookie** 中，前端 JavaScript 无法读取，防止 XSS 攻击。
+
+### 登录流程
+
+```
+1. 用户点击「使用公司账号登录」
+2. 前端生成 PKCE code_verifier + code_challenge，跳转 Keycloak 登录页
+3. 用户在 Keycloak 完成身份验证
+4. Keycloak 回调 /auth/callback?code=xxx
+5. 前端将 code + code_verifier 发送给后端 POST /auth/callback
+6. 后端与 Keycloak 完成 token 交换：
+   - refresh_token → HttpOnly Cookie（JS 不可见）
+   - access_token → 返回给前端 → localStorage
+7. 后续 API 请求自动携带 Authorization: Bearer <token>
+```
+
+### 静默续期
+
+access_token 过期（401）时，`request.js` 拦截器自动调用 `POST /auth/refresh`，
+Cookie 中的 refresh_token 由浏览器自动携带，后端换取新 token 后重试原请求，用户无感知。
+
+页面刷新或重新打开时，路由守卫会先尝试静默刷新，Cookie 有效则免登录直接进入。
+
+### 相关文件
+
+| 文件 | 说明 |
+|------|------|
+| `src/api/oidc.js` | PKCE 工具函数（redirectToLogin / sendCodeToBackend / redirectToLogout） |
+| `src/api/request.js` | axios 实例，含 401 自动续期重试逻辑 |
+| `src/stores/auth.js` | Pinia auth store，含 silentRefresh 方法 |
+| `src/router/index.js` | 路由守卫：未认证时先尝试静默刷新再跳登录页 |
 
 ### 路由切换安全（`onBeforeRouteLeave` 守卫）
 

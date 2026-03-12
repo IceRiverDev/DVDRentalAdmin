@@ -19,25 +19,40 @@ import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Loading } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import request from '@/api/request'
+import { sendCodeToBackend } from '@/api/oidc'
 
-const router = useRouter()
-const route = useRoute()
+const router    = useRouter()
+const route     = useRoute()
 const authStore = useAuthStore()
-const error = ref('')
+const error     = ref('')
 
 onMounted(async () => {
-  const code = route.query.code
+  const code  = route.query.code
+  const state = route.query.state
+
   if (!code) {
     router.replace('/login')
     return
   }
+
   try {
-    const data = await request.post('/auth/github/callback', { code })
-    authStore.setAuth(data.access_token, data.user)
+    const data = await sendCodeToBackend(code, state)
+
+    // Decode JWT payload to extract user info (no library needed)
+    const [, payloadB64] = data.access_token.split('.')
+    const payload = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')))
+
+    authStore.setAuth(data.access_token, {
+      sub:      payload.sub,
+      username: payload.preferred_username,
+      name:     payload.name,
+      email:    payload.email,
+      roles:    payload.realm_access?.roles ?? [],
+    })
+
     router.replace('/')
   } catch (err) {
-    error.value = err.response?.data?.detail || '登录过程中出现错误，请重试'
+    error.value = err.message || '登录过程中出现错误，请重试'
   }
 })
 </script>
@@ -73,6 +88,6 @@ onMounted(async () => {
 
 @keyframes spin {
   from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  to   { transform: rotate(360deg); }
 }
 </style>

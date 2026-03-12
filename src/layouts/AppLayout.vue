@@ -38,16 +38,16 @@
           <el-tag type="success" size="small">● 已连接</el-tag>
           <el-dropdown class="user-dropdown" @command="handleCommand">
             <span class="user-trigger">
-              <el-avatar :src="user?.avatar_url" :size="32" style="background:#409eff">
-                {{ user?.name?.[0]?.toUpperCase() || 'A' }}
+              <el-avatar :size="32" style="background:#409eff">
+                {{ user?.name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || 'U' }}
               </el-avatar>
-              <span class="user-name">{{ user?.name || user?.login }}</span>
+              <span class="user-name">{{ user?.name || user?.username }}</span>
               <el-icon size="12"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled style="font-size:12px;color:#8a9bb5">
-                  {{ user?.email || user?.login }}
+                  {{ user?.email || user?.username }}
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -75,6 +75,8 @@ import { storeToRefs } from 'pinia'
 import { useAppStore } from '@/stores/app'
 import { Film, Fold, Expand, ArrowDown } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { redirectToLogout } from '@/api/oidc'
+import request from '@/api/request'
 import router from '@/router'
 
 const route = useRoute()
@@ -87,7 +89,8 @@ const { user } = storeToRefs(authStore)
 function handleCommand(cmd) {
   if (cmd === 'logout') {
     authStore.clearAuth()
-    router.push('/login')
+    // Clear the HttpOnly refresh_token cookie via backend, then redirect to Keycloak logout
+    request.post('/auth/logout').finally(() => redirectToLogout())
   }
 }
 

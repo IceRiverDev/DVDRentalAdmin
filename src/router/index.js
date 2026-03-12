@@ -36,9 +36,18 @@ const router = createRouter({
 
 const PUBLIC_ROUTES = ['/login', '/auth/callback']
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const authStore = useAuthStore()
-  if (!PUBLIC_ROUTES.includes(to.path) && !authStore.isAuthenticated) {
+
+  if (PUBLIC_ROUTES.includes(to.path)) return true
+
+  if (authStore.isAuthenticated) return true
+
+  // No access token — try silent refresh via HttpOnly cookie
+  try {
+    await authStore.silentRefresh()
+    return true
+  } catch {
     return '/login'
   }
 })
